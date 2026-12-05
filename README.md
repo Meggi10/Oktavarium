@@ -4,7 +4,7 @@
 Można tu prowadzić swój publiczny profil, pokazywać obrazy czy nagrania, tworzyć projekty oraz wspólnie publikować pliki.
 
 Zamiast zwykłych kont opartych na haśle, aplikacja używa **kluczy kryptograficznych**.
-Każda zmiana jest podpisywana i trafia do dziennika tożsamości.
+Zmiany profilu, projektów, plików i uprawnień są podpisywane i trafiają do dziennika tożsamości.
 Dzięki temu można sprawdzić historię zmian i określić, który klucz ma prawo zmienić stan danych.
 **Oglądanie opublikowanych materiałów nie wymaga żadnej autoryzacji.**
 
@@ -12,6 +12,7 @@ Dzięki temu można sprawdzić historię zmian i określić, który klucz ma pra
 
 - **Osoby i kolektywy:** tożsamości `person` i `collective`, z nazwą wyświetlaną, uchwytem `@handle`, opisem i zdjęciem profilowym.
 - **Odkrywaj:** publiczny katalog osób, kolektywów, projektów, obrazów i nagrań.
+- **Forum:** publiczne wątki i odpowiedzi w kategoriach Opinie o pracach, Współpraca i Warsztat. Nazwy autorów prowadzą do ich profili.
 - **Projekty:** osobne przestrzenie na pliki; projekt należy do tożsamości i zachowuje swoje ID po zmianie nazwy.
 - **Pracownia:** edycja profilu, projekty, zasoby, uprawnienia, klucze i historia zmian.
 - **Współpraca:** przyznawanie, delegowanie i cofanie uprawnień do określonych działań, projektów lub ścieżek.
@@ -60,6 +61,8 @@ mix setup           # pobiera zależności, tworzy bazę sqlite i uruchamia migr
 mix phx.server      # serwer na http://localhost:4000
 ```
 
+Na istniejącej instancji uruchom `mix ecto.migrate`, aby dodać tabele forum.
+
 Pusta instancja pokazuje stronę z instrukcją założenia pierwszej tożsamości.
 W środowisku rejestracja jest owarta, więc można to zrobić od razu
 (klucze prywatne trafiają lokalnie do katalogu `keys/`, który jest w `.gitignore`):
@@ -70,7 +73,7 @@ mix oktavarium.key.gen --out keys/ja.key                    # klucz sygnowania
 mix oktavarium.key.gen --kind auth --out keys/laptop.key    # klucz autoryzacji
 mix oktavarium.key.show keys/laptop.key                     # wypisuje id klucza (nigdy prywatny)
 
-mix oktavarium.identity.create --key keys/ja.key --kind user --handle ja \
+mix oktavarium.identity.create --key keys/ja.key --kind person --handle ja \
     --auth-key ID_KLUCZA_AUTH --out events/ja-0.json        # podpisuje zdarzenie założycielskie
 mix oktavarium.submit events/ja-0.json                      # wysyła na http://localhost:4000
 
@@ -89,10 +92,11 @@ a przebiegi od początku do końca [docs/02-requirements.md](docs/02-requirement
 | --- | --- |
 | `/` | Odkrywaj: publikacje i katalog społeczności. |
 | `/?view=images`, `?view=audio`, `?view=projects`, `?view=people` | Filtry strony głównej. |
+| `/forum` | Publiczne dyskusje i dodawanie wpisów po zalogowaniu kluczem autoryzacji. |
 | `/i/:ref` | Publiczny profil osoby lub kolektywu. |
 | `/i/:ref/projects/:project_id` | Publiczna strona projektu. |
 | `/join` | Utworzenie tożsamości. |
-| `/login` | Odblokowanie lub przywrócenie lokalnego skarbca. |
+| `/login` | Odblokowanie, przywrócenie, import z CLI i zarządzanie lokalnym skarbcem. |
 | `/studio` | Pracownia. |
 
 ### Testy
@@ -112,6 +116,7 @@ pakietu Python `playwright` i przeglądarki Chromium:
 ```sh
 python3 test/e2e/browser_flow.py http://localhost:4000 /tmp/oktavarium-c2
 python3 test/e2e/projects_flow.py http://localhost:4000 /tmp/oktavarium-projects-c2
+python3 test/e2e/vault_flow.py http://localhost:4000
 ```
 
 **Uwaga:** 
@@ -134,7 +139,22 @@ mix oktavarium.rebuild --apply          # odbudowuje projekcję z dzienników, j
 4. Uzupełnij profil, utwórz projekt i opublikuj materiał. Przed zapisem zobaczysz podsumowanie operacji do podpisania.
 5. Sprawdź rezultat na stronie głównej lub pod adresem profilu **`/i/TWOJ_UCHWYT`**.
 
-Odblokowanie skarbca jest lokalne i **nie oznacza zalogowania na serwer**. Sesja serwerowa jest potrzebna osobno przy wysyłaniu bajtów plików. Samo przesłanie pliku nie jest jeszcze publikacją: potrzebne jest podpisane zdarzenie.
+Odblokowanie skarbca jest lokalne. Przy wysyłaniu bajtów plików i pisaniu na forum potrzebna jest sesja serwerowa. Publikację pliku potwierdza osobne podpisane zdarzenie.
+
+Na **`/forum`** wybierz **Nowy wątek** lub otwórz dyskusję, aby odpowiedzieć.
+Przycisk **Zaloguj kluczem** odblokowuje skarbiec i uwierzytelnia sesję kluczem autoryzacji.
+Wpis zostanie przypisany do wybranej tożsamości powiązanej z tym kluczem.
+Forum zapisuje dyskusje bezpośrednio w SQLite. Kopia bazy obejmuje wątki i odpowiedzi także przy przenoszeniu instancji.
+
+### Dostęp do skarbca i klucze z CLI
+
+W widoku **Odblokuj klucze → Zarządzaj skarbcem** można zmienić hasło po podaniu obecnego. Zaszyfrowaną kopię zapisanego skarbca można pobrać również przed odblokowaniem. Do otwarcia każdej kopii potrzebne jest hasło użyte przy jej zapisie.
+
+Przy zapomnianym haśle zachowaj zaszyfrowaną kopię, jeśli chcesz móc wrócić do skarbca. **Zapomniane hasło i nowy skarbiec** pozwala usunąć lokalny zapis po wpisaniu `USUŃ`. Z kluczy zapisanych wyłącznie w tym skarbcu skorzystasz ponownie po odzyskaniu hasła i przywróceniu kopii.
+
+Jeśli masz pliki wygenerowane przez `mix oktavarium.key.gen`, wybierz **Importuj klucze CLI** na `/login`. Wskaż własne pliki `.key`. Import dopisuje klucze do odblokowanego skarbca lub zakłada pusty skarbiec z nowym hasłem. W Pracowni wybierz właściwy profil i klucz sygnowania. Do pisania na forum zaloguj się aktywnym kluczem autoryzacji tego profilu. Jeśli masz klucz założycielski, nowy klucz autoryzacji możesz dodać w zakładce **Klucze**.
+
+Zakończenie sesji serwerowej to osobna akcja w **Zarządzaj skarbcem**. Przy tworzeniu tożsamości, logowaniu na forum i w Pracowni dostępne są rozwijane przykłady poleceń CLI.
 
 ### Uruchomienie produkcyjne
 Na produkcji (`MIX_ENV=prod`) wymagane są zmienne środowiskowe:

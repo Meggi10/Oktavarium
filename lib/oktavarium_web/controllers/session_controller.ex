@@ -38,10 +38,8 @@ defmodule OktavariumWeb.SessionController do
   end
 
   def delete(conn, _params) do
-    Sessions.logout(conn.cookies[Auth.cookie_name()])
-
     conn
-    |> Auth.delete_session_cookie()
+    |> Auth.end_session()
     |> json(%{ok: true})
   end
 

@@ -3,15 +3,18 @@ defmodule OktavariumWeb.Router do
 
   import OktavariumWeb.Auth, only: [load_session: 2, require_session: 2, verify_csrf: 2]
 
-  # Strony nie mają sesji ani formularzy (nic nie jest tu zapisywane z przeglądarki),
-  # więc CSP może zabronić wszystkiego poza własnymi plikami.
   @csp "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " <>
-         "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+         "frame-ancestors 'none'; base-uri 'none'; "
 
   pipeline :browser do
     plug :accepts, ["html"]
     plug :put_root_layout, html: {OktavariumWeb.Layouts, :root}
-    plug :put_secure_browser_headers, %{"content-security-policy" => @csp}
+    plug :put_secure_browser_headers, %{"content-security-policy" => @csp <> "form-action 'none'"}
+  end
+
+  pipeline :forum_browser do
+    plug :load_session
+    plug :put_secure_browser_headers, %{"content-security-policy" => @csp <> "form-action 'self'"}
   end
 
   pipeline :api do
@@ -22,6 +25,17 @@ defmodule OktavariumWeb.Router do
   pipeline :csrf do
     plug :require_session
     plug :verify_csrf
+  end
+
+  scope "/forum", OktavariumWeb do
+    pipe_through [:browser, :forum_browser]
+
+    get "/", ForumController, :index
+    get "/nowy", ForumController, :new
+    post "/", ForumController, :create
+    post "/wyloguj", ForumController, :logout
+    get "/:id", ForumController, :show
+    post "/:id/odpowiedzi", ForumController, :reply
   end
 
   scope "/", OktavariumWeb do

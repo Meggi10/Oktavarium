@@ -52,10 +52,12 @@ defmodule OktavariumWeb.IdentityController do
   end
 
   defp body_keys(%{type: "grant.create", body: %{"subject" => subject}})
-       when is_binary(subject), do: [subject]
+       when is_binary(subject),
+       do: [subject]
 
   defp body_keys(%{type: type, body: %{"key" => key}})
-       when type in ["key.add", "key.revoke"] and is_binary(key), do: [key]
+       when type in ["key.add", "key.revoke"] and is_binary(key),
+       do: [key]
 
   defp body_keys(_entry), do: []
 

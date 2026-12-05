@@ -13,10 +13,9 @@ defmodule OktavariumWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
-  # Koperta zdarzenia to kilkaset bajtów; 64 KiB z zapasem, żeby nikt nie wysyłał
-  # megabajtów do parsowania. Inne typy treści przechodzą bez parsowania.
+  # Koperty i tekstowe formularze mieszczą się w 64 KiB. Pliki są czytane osobno.
   plug Plug.Parsers,
-    parsers: [:json],
+    parsers: [:urlencoded, :json],
     pass: ["*/*"],
     length: 65_536,
     json_decoder: Phoenix.json_library()

@@ -23,23 +23,12 @@ defmodule OktavariumWeb.IdentityHTML do
 
     ~H"""
     <article class="profile-page">
-      <a class="back-link" href={~p"/"}><span aria-hidden="true">←</span> Odkrywaj</a>
+      <a class="back-link" href={~p"/?view=people"}>
+        <span aria-hidden="true">←</span> Osoby i kolektywy
+      </a>
       <header class="profile-header">
-        <img
-          :if={@avatar_hash}
-          class="avatar avatar-large avatar-photo"
-          src={~p"/blobs/#{@avatar_hash}"}
-          alt={"Zdjęcie profilowe: " <> name(@identity)}
-          decoding="async"
-        />
-        <span
-          :if={!@avatar_hash}
-          class="avatar avatar-large"
-          data-kind={@identity.kind}
-          aria-hidden="true"
-        >{initial(@identity)}</span>
         <div class="profile-copy">
-          <p class="eyebrow">{public_kind(@identity.kind)}</p>
+          <p class="eyebrow">{kind_name(@identity.kind)}</p>
           <h1>{name(@identity)}</h1>
           <p :if={@identity.handle} class="profile-handle">@{@identity.handle}</p>
           <p :if={@profile["bio"]} class="bio">{@profile["bio"]}</p>
@@ -61,22 +50,45 @@ defmodule OktavariumWeb.IdentityHTML do
               </dd>
             </div>
           </dl>
+          <p :if={@identity.visibility == :unlisted} class="visibility-note">
+            Nieindeksowana · dostępna przez adres
+          </p>
+          <div class="actions profile-actions">
+            <a class="btn" href={~p"/studio?#{[ref: @ref]}"}>
+              Otwórz w Pracowni <span class="arrow-out" aria-hidden="true"></span>
+            </a>
+          </div>
         </div>
-        <div class="profile-actions">
-          <a class="btn" href={~p"/studio?#{[ref: @ref]}"}>Otwórz w Pracowni</a>
-          <span :if={@identity.visibility == :unlisted} class="tag">Nieindeksowana · dostępna przez adres</span>
-          <a :if={@site_url} class="btn" href={@site_url} target="_blank" rel="noopener noreferrer">
-            Własna strona <span aria-hidden="true">↗</span>
-            <span class="sr">(otwiera się w nowej karcie)</span>
-          </a>
+        <div class="profile-portrait">
+          <img
+            :if={@avatar_hash}
+            class="avatar avatar-large avatar-photo"
+            src={~p"/blobs/#{@avatar_hash}"}
+            alt={"Zdjęcie profilowe: " <> name(@identity)}
+            decoding="async"
+          />
+          <span
+            :if={!@avatar_hash}
+            class="avatar avatar-large"
+            data-kind={@identity.kind}
+            aria-hidden="true"
+          >
+            {initial(@identity)}
+          </span>
         </div>
       </header>
+
+      <nav :if={@projects != []} class="profile-index" aria-label="Treść profilu">
+        <a class="text-link" href="#profile-projects">Projekty <span aria-hidden="true">↓</span></a>
+        <a class="text-link" href="#resources">Zasoby <span aria-hidden="true">↓</span></a>
+      </nav>
 
       <p :if={@integrity != :ok} class="notice bad" role="alert">{integrity_text(@integrity)}</p>
 
       <section
         :if={@projects != []}
         id="profile-projects"
+        tabindex="-1"
         class="gallery-section"
         aria-labelledby="profile-projects-h"
       >
@@ -88,10 +100,14 @@ defmodule OktavariumWeb.IdentityHTML do
         </div>
       </section>
 
-      <section id="resources" aria-labelledby="res-h" class="resources-section profile-resources">
+      <section
+        id="resources"
+        aria-labelledby="res-h"
+        class="resources-section profile-resources"
+        tabindex="-1"
+      >
         <div class="section-heading">
-          <h2 id="res-h">Publikacje</h2>
-          <span class="section-note">Zasoby tej przestrzeni</span>
+          <h2 id="res-h">Zasoby profilu</h2>
         </div>
         <div :if={@images == [] && @tracks == [] && @site_files == []} class="feed-empty">
           <h3>Jeszcze nic tu nie opublikowano</h3>
@@ -144,13 +160,12 @@ defmodule OktavariumWeb.IdentityHTML do
         </ul>
         <section :if={@site_files != []} class="site-card" aria-labelledby="site-h">
           <div>
-            <p class="eyebrow">Własna przestrzeń</p>
             <h3 id="site-h">Strona internetowa</h3>
             <p>{plural(length(@site_files), "plik strony", "pliki strony", "plików strony")}</p>
             <p :if={!@site_url} class="muted">Podgląd strony nie jest jeszcze dostępny.</p>
           </div>
           <a :if={@site_url} class="btn" href={@site_url} target="_blank" rel="noopener noreferrer">
-            Otwórz stronę <span aria-hidden="true">↗</span>
+            Otwórz stronę <span class="arrow-out" aria-hidden="true"></span>
             <span class="sr">(otwiera się w nowej karcie)</span>
           </a>
         </section>
@@ -425,10 +440,6 @@ defmodule OktavariumWeb.IdentityHTML do
   defp event_title(%{type: type}), do: "Zdarzenie " <> type
 
   # pomocnicze
-
-  defp public_kind(:user), do: "osoba"
-  defp public_kind(:org), do: "kolektyw"
-  defp public_kind(kind), do: kind_name(kind)
 
   defp initial(identity) do
     identity

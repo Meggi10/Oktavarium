@@ -6,7 +6,11 @@ defmodule OktavariumWeb.ErrorHTML do
 
   def render("404.html", assigns),
     do:
-      page(assigns, "Nie ma takiej strony", "Adres jest niepoprawny albo tożsamość nie istnieje.")
+      page(
+        assigns,
+        "Nie ma takiej strony",
+        "Sprawdź adres lub wróć do katalogu i znajdź publikację, profil albo projekt."
+      )
 
   def render("500.html", assigns),
     do:
@@ -30,10 +34,16 @@ defmodule OktavariumWeb.ErrorHTML do
     ~H"""
     <Layouts.document page_title={@title}>
       <Layouts.shell>
-        <section class="notice">
+        <section class="error-page">
+          <span class="empty-phase" aria-hidden="true"></span>
           <h1>{@title}</h1>
-          <p>{@text}</p>
-          <p><a href={~p"/"}>Wróć do listy tożsamości</a></p>
+          <p class="lead">{@text}</p>
+          <div class="actions">
+            <a class="btn primary" href={~p"/"}>Odkrywaj
+            <span class="arrow-out" aria-hidden="true"></span></a>
+            <a class="text-link" href={~p"/forum"}>Forum
+            <span class="arrow-out" aria-hidden="true"></span></a>
+          </div>
         </section>
       </Layouts.shell>
     </Layouts.document>

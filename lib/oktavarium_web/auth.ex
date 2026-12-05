@@ -3,6 +3,7 @@ defmodule OktavariumWeb.Auth do
   import Plug.Conn
 
   alias Oktavarium.Sessions
+  alias Oktavarium.Sessions.Session
   alias OktavariumWeb.ApiError
 
   @cookie "oktavarium_session"
@@ -18,9 +19,9 @@ defmodule OktavariumWeb.Auth do
 
   def require_session(conn, _opts), do: conn |> ApiError.send(:unauthenticated) |> halt()
 
-  def verify_csrf(%{assigns: %{session: %{csrf: csrf}}} = conn, _opts) do
+  def verify_csrf(%{assigns: %{session: %Session{} = session}} = conn, _opts) do
     with [given] <- get_req_header(conn, "x-csrf-token"),
-         true <- byte_size(given) == byte_size(csrf) and Plug.Crypto.secure_compare(given, csrf) do
+         true <- valid_csrf?(session, given) do
       conn
     else
       _ -> conn |> ApiError.send(:invalid_csrf) |> halt()
@@ -28,6 +29,12 @@ defmodule OktavariumWeb.Auth do
   end
 
   def verify_csrf(conn, _opts), do: conn |> ApiError.send(:unauthenticated) |> halt()
+
+  def valid_csrf?(%Session{csrf: expected}, given) when is_binary(given) do
+    byte_size(given) == byte_size(expected) and Plug.Crypto.secure_compare(given, expected)
+  end
+
+  def valid_csrf?(_session, _given), do: false
 
   @doc "Ustawia ciasteczko sesji."
   def put_session_cookie(conn, token) do
@@ -40,5 +47,8 @@ defmodule OktavariumWeb.Auth do
     )
   end
 
-  def delete_session_cookie(conn), do: delete_resp_cookie(conn, @cookie, path: "/")
+  def end_session(conn) do
+    Sessions.logout(conn.cookies[@cookie])
+    delete_resp_cookie(conn, @cookie, path: "/")
+  end
 end

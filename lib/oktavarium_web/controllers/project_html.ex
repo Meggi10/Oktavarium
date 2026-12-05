@@ -8,35 +8,39 @@ defmodule OktavariumWeb.ProjectHTML do
 
     ~H"""
     <article class="public-project" id="public-project">
-      <nav class="crumbs" aria-label="Ścieżka nawigacji">
-        <a href={~p"/"}>Odkrywaj</a><span aria-hidden="true">/</span>
-        <a href={~p"/i/#{@ref}"}>{@identity.profile["display_name"] || @ref}</a>
-        <span aria-hidden="true">/</span><span aria-current="page">Projekt</span>
-      </nav>
+      <a class="back-link" href={~p"/?view=projects"}>
+        <span aria-hidden="true">←</span> Katalog projektów
+      </a>
       <header class="project-heading">
         <div>
-          <p class="eyebrow">Projekt · {kind_name(@identity.kind)}</p>
+          <p class="eyebrow">Projekt</p>
           <h1>{@project.meta["title"] || String.replace_prefix(@project.path, "projects/", "")}</h1>
-          <p class="lead">{@project.meta["description"] || "Ten projekt nie ma jeszcze opisu."}</p>
-          <p :if={@identity.visibility == :unlisted} class="tag">
-            Nieindeksowana tożsamość · odczyt dostępny przez adres
+          <p :if={@project.meta["description"]} class="lead">{@project.meta["description"]}</p>
+          <p :if={@identity.visibility == :unlisted} class="visibility-note">
+            Nieindeksowana tożsamość · dostępna przez adres
           </p>
         </div>
-        <aside class="panel">
-          <h2>Wspólna przestrzeń</h2>
-          <p>Materiały można przeglądać bez logowania. Projekt porządkuje zasoby właściciela.</p>
+        <aside class="project-context" aria-label="Właściciel i odnośniki">
+          <div>
+            <p class="eyebrow">Prowadzi</p>
+            <a class="project-author" href={~p"/i/#{@ref}"}>
+              {@identity.profile["display_name"] || @identity.handle || short(@identity.id)}
+            </a>
+          </div>
           <a
             class="btn"
             href={~p"/studio?#{[ref: @identity.id, project: @project.id, view: "resources"]}"}
-          >Otwórz w Pracowni</a>
+          >Otwórz w Pracowni <span class="arrow-out" aria-hidden="true"></span></a>
           <a
             :if={@site_url}
-            class="btn primary"
+            class="text-link"
             href={@site_url}
             target="_blank"
             rel="noopener noreferrer"
-          >Własna strona ↗</a>
-          <p :if={@site_url} class="hint">Osobny adres, własny HTML/CSS/JS. Nowa karta.</p>
+          >
+            Własna strona <span class="arrow-out" aria-hidden="true"></span>
+            <span class="sr">(otwiera się w nowej karcie)</span>
+          </a>
         </aside>
       </header>
       <p :if={@integrity != :ok} class="notice bad" role="alert">
@@ -44,7 +48,7 @@ defmodule OktavariumWeb.ProjectHTML do
       </p>
       <section aria-labelledby="project-files-h">
         <div class="section-heading">
-          <h2 id="project-files-h">Zasoby projektu</h2><span>{plural(
+          <h2 id="project-files-h">Materiały</h2><span class="section-note">{plural(
             length(@resources),
             "plik",
             "pliki",
@@ -54,7 +58,7 @@ defmodule OktavariumWeb.ProjectHTML do
         <div :if={@resources == []} class="feed-empty">
           <h3>Projekt jest jeszcze pusty</h3><p>Autor może dodać materiały w Pracowni.</p>
         </div>
-        <div class="project-files">
+        <div :if={@resources != []} class="project-files">
           <.file_card :for={r <- @resources} resource={r} identity={@identity} />
         </div>
       </section>

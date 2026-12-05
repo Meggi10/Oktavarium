@@ -340,7 +340,8 @@ defmodule Oktavarium.Log.Planner do
 
   defp plan_type("auth_key.add", envelope, event, facts) do
     with {:ok, key_id} <- body_key(event.body, "key"),
-         :ok <- authorize(event, facts, "auth_key.add", event.identity <> "/auth-keys/" <> key_id),
+         :ok <-
+           authorize(event, facts, "auth_key.add", event.identity <> "/auth-keys/" <> key_id),
          :ok <- check_auth_target(key_id, facts.target_key),
          :ok <- check(not match?(%{status: :active}, facts.member), :already_member) do
       {:ok, public} = Crypto.decode_key_id(key_id)

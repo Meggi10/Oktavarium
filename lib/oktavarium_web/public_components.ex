@@ -2,17 +2,44 @@ defmodule OktavariumWeb.PublicComponents do
   @moduledoc false
   use OktavariumWeb, :html
 
+  attr :id, :string, required: true
+  attr :variant, :string, values: ~w(discover forum), required: true
+  slot :kicker, required: true
+  slot :title, required: true
+  slot :description, required: true
+  slot :actions, required: true
+
+  def masthead(assigns) do
+    ~H"""
+    <header class={["masthead", "masthead-#{@variant}"]} aria-labelledby={@id}>
+      <div class="masthead-art" aria-hidden="true">
+        <span class="lunar-body"></span>
+        <span class="lunar-orbit"></span>
+        <span class="tideline"></span>
+        <span class="moonflower"></span>
+      </div>
+      <div class="masthead-copy">
+        <p class="eyebrow">{render_slot(@kicker)}</p>
+        <h1 id={@id}>{render_slot(@title)}</h1>
+        <p class="lead">{render_slot(@description)}</p>
+        <div class="actions">{render_slot(@actions)}</div>
+      </div>
+    </header>
+    """
+  end
+
   attr :project, :map, required: true
   attr :identity, :map, required: true
 
   def project_card(assigns) do
     ~H"""
     <a class="project-card" href={~p"/i/#{@identity.handle || @identity.id}/projects/#{@project.id}"}>
-      <span class="eyebrow">Projekt</span>
       <h3>{@project.meta["title"] || String.replace_prefix(@project.path, "projects/", "")}</h3>
-      <p>{@project.meta["description"] || "Zbiór materiałów tej tożsamości."}</p>
-      <span class="project-owner">{@identity.profile["display_name"] || @identity.handle ||
-        short(@identity.id)} <span aria-hidden="true">→</span></span>
+      <p :if={@project.meta["description"]}>{@project.meta["description"]}</p>
+      <span class="project-owner">
+        {@identity.profile["display_name"] || @identity.handle || short(@identity.id)}
+        <span class="arrow-out" aria-hidden="true"></span>
+      </span>
     </a>
     """
   end
@@ -26,7 +53,7 @@ defmodule OktavariumWeb.PublicComponents do
     ~H"""
     <article class="public-file" data-resource-id={@resource.id}>
       <div :if={!@available} class="notice warn">
-        <strong>Treść niedostępna.</strong> Pozostała referencja; nie ma bajtów w magazynie.
+        <strong>Treść niedostępna.</strong> Pliku brakuje w magazynie.
       </div>
       <a
         :if={@available && @resource.kind == :image}
@@ -34,6 +61,7 @@ defmodule OktavariumWeb.PublicComponents do
         href={~p"/blobs/#{@resource.hash}"}
         target="_blank"
         rel="noopener noreferrer"
+        aria-label={"Otwórz obraz w nowej karcie: " <> (@resource.meta["title"] || @resource.path)}
       >
         <img
           src={~p"/blobs/#{@resource.hash}"}
