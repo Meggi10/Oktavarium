@@ -15,7 +15,6 @@ const root = document.getElementById("app")!;
 root.classList.add("auth-app");
 const closed = root.dataset.registration === "closed";
 const state = {
-  stage: "details",
   existing: false,
   vault: null as Vault | null,
   founder: null as VaultKey | null,
@@ -60,6 +59,8 @@ const button = (label: string, fn: () => void | Promise<void>, id?: string) =>
   );
 async function run(fn: () => void | Promise<void>) {
   if (state.busy) return;
+  const wasPrepared = Boolean(state.founder);
+  const wasCreated = Boolean(state.created);
   state.busy = true;
   state.error = null;
   try {
@@ -71,6 +72,11 @@ async function run(fn: () => void | Promise<void>) {
   } finally {
     state.busy = false;
     render();
+    if (!wasCreated && state.created) {
+      document.getElementById("join-ready")?.focus();
+    } else if (!wasPrepared && state.founder) {
+      document.getElementById("join-backup-heading")?.focus();
+    }
   }
 }
 function render() {
@@ -154,6 +160,32 @@ function render() {
     Boolean,
   ))
     input.addEventListener("input", snapshot);
+  const profileFields = h(
+    "div",
+    { class: "auth-basics" },
+    h(
+      "div",
+      { class: "grid2" },
+      field("Rodzaj tożsamości", kind),
+      field(
+        "Obecność w katalogu",
+        visibility,
+        "Profil nieindeksowany można otworzyć przez jego adres.",
+      ),
+    ),
+    field(
+      "Uchwyt (opcjonalny)",
+      handle,
+      "2–32 znaki: małe litery, cyfry, _ i -.",
+    ),
+    field(
+      "Nazwa wyświetlana (opcjonalna)",
+      displayName,
+      "Nazwę wyświetlaną możesz podpisać po utworzeniu tożsamości.",
+    ),
+    invite &&
+      field("Kod zaproszenia", invite, "Otrzymasz go od operatora instancji."),
+  );
   const form = h(
     "form",
     {
@@ -169,28 +201,25 @@ function render() {
         );
       },
     },
-    h(
-      "div",
-      { class: "grid2" },
-      field("Rodzaj tożsamości", kind),
-      field(
-        "Obecność w katalogu",
-        visibility,
-        "Nieindeksowana nie oznacza prywatnej.",
-      ),
-    ),
-    field(
-      "Uchwyt (opcjonalny)",
-      handle,
-      "2–32 znaki: małe litery, cyfry, _ i -.",
-    ),
-    field(
-      "Nazwa wyświetlana (opcjonalna)",
-      displayName,
-      "Np. Pracownia Północ. Nie zmienia @uchwytu ani adresu; po utworzeniu wymaga osobnego podpisu.",
-    ),
-    invite && field("Token od operatora instancji", invite),
+    state.founder
+      ? h(
+          "details",
+          { class: "auth-settings" },
+          h("summary", {}, "Ustawienia tożsamości"),
+          profileFields,
+        )
+      : profileFields,
   );
+  if (state.founder) {
+    profileFields.addEventListener(
+      "invalid",
+      () => {
+        const settings = profileFields.closest("details");
+        if (settings) settings.open = true;
+      },
+      true,
+    );
+  }
   if (!state.founder) {
     if (!localVault())
       form.append(
@@ -198,6 +227,9 @@ function render() {
           field(
             state.existing ? "Hasło obecnego skarbca" : "Hasło nowego skarbca",
             secret,
+            state.existing
+              ? null
+              : "Co najmniej " + MIN_PASSPHRASE + " znaków.",
           ),
           repeat && field("Powtórz hasło", repeat),
         ].filter(Boolean),
@@ -225,16 +257,30 @@ function render() {
       ),
     );
   } else {
+    const createButton = h(
+      "button",
+      {
+        id: "create",
+        type: "submit",
+        class: "btn primary",
+        disabled: state.busy || !state.backedUp || Boolean(state.pending),
+      },
+      "Sprawdź i podpisz",
+    );
     form.append(
       h(
         "section",
-        { class: "panel" },
-        h("h2", {}, "Zabezpiecz klucze przed utworzeniem tożsamości"),
+        { class: "panel stack" },
+        h(
+          "h2",
+          { id: "join-backup-heading", tabindex: "-1" },
+          "Zapisz kopię kluczy",
+        ),
         h("p", {}, "Klucz założycielski: ", h("code", {}, state.founder.id)),
         h(
           "p",
           { class: "hint" },
-          "Zmiana uchwytu nie generuje nowych kluczy. Kopia zawiera cały przygotowany skarbiec.",
+          "Zachowaj zaszyfrowaną kopię i hasło. Przydadzą się przy przenoszeniu skarbca na inne urządzenie.",
         ),
         button(
           "Pobierz zaszyfrowaną kopię",
@@ -259,42 +305,65 @@ function render() {
             disabled: !state.backupDownloaded || Boolean(state.pending),
             onchange: (e) => {
               state.backedUp = e.target.checked;
-              render();
+              createButton.disabled =
+                state.busy || !state.backedUp || Boolean(state.pending);
             },
           }),
           " Potwierdzam, że kopia została zapisana w bezpiecznym miejscu.",
         ),
       ),
-      h(
-        "button",
-        {
-          id: "create",
-          type: "submit",
-          class: "btn primary",
-          disabled: state.busy || !state.backedUp || Boolean(state.pending),
-        },
-        "Sprawdź utworzenie tożsamości",
-      ),
+      createButton,
     );
   }
   mount(
     root,
-    h("p", { class: "eyebrow" }, "Tożsamość → klucze → kopia → podpis"),
-    h("h1", {}, "Załóż tożsamość"),
     h(
-      "p",
-      { class: "lead" },
-      "Osoba i kolektyw mają ten sam model. Odczyt jest otwarty; klucze służą do zatwierdzania zmian.",
+      "header",
+      { class: "auth-heading" },
+      h("p", { class: "eyebrow" }, "Dołącz"),
+      h("h1", {}, "Załóż tożsamość"),
+      h(
+        "p",
+        { class: "lead" },
+        "Przygotuj profil osoby lub kolektywu oraz klucze do podpisywania zmian.",
+      ),
     ),
-    state.error && notice(state.error, "bad"),
-    form,
-    pending(),
     h(
-      "p",
-      { class: "hint" },
-      "Nie ma resetu hasła przez serwer. Zachowaj kopię i hasło. Nie udostępniaj prywatnego klucza współpracownikom — nadaj grant ich kluczowi.",
+      "div",
+      { class: "auth-flow" },
+      h(
+        "ol",
+        { class: "auth-steps", "aria-label": "Etapy rejestracji" },
+        h(
+          "li",
+          { "aria-current": !state.founder ? "step" : null },
+          "Profil i skarbiec",
+        ),
+        h(
+          "li",
+          { "aria-current": state.founder ? "step" : null },
+          "Kopia kluczy i podpis",
+        ),
+      ),
+      h(
+        "div",
+        { class: "auth-content" },
+        state.error && notice(state.error, "bad"),
+        form,
+        pending(),
+        h(
+          "div",
+          { class: "auth-links" },
+          h("a", { class: "text-link", href: "/login" }, "Mam już klucze"),
+          state.existing &&
+            h(
+              "a",
+              { class: "text-link", href: "/login?manage=1" },
+              "Zarządzaj skarbcem",
+            ),
+        ),
+      ),
     ),
-    h("a", { href: "/login" }, "Mam już klucze"),
   );
 }
 async function prepare(pass: string, repeat: string, reuse: boolean) {
@@ -317,8 +386,7 @@ async function prepare(pass: string, repeat: string, reuse: boolean) {
         MIN_PASSPHRASE +
         " znaków.",
     );
-  const staged = Vault.empty(existing?.passphrase || pass);
-  if (existing) staged.data = structuredClone(existing.data);
+  const staged = existing ? existing.clone() : Vault.empty(pass);
   const founder = await generateKey(
     "signing",
     v.handle ? "@" + v.handle : "Założycielski",
@@ -457,14 +525,22 @@ function success() {
   const needsName = Boolean(state.values.displayName) && !state.namePublished;
   mount(
     root,
-    h("p", { class: "eyebrow" }, "Genesis przyjęte"),
-    h("h1", {}, "Tożsamość jest gotowa"),
+    h(
+      "header",
+      { class: "auth-heading" },
+      h("h1", { id: "join-ready", tabindex: "-1" }, "Tożsamość jest gotowa"),
+      h(
+        "p",
+        { class: "lead" },
+        "Klucze są odblokowane lokalnie. Możesz przejść do Pracowni.",
+      ),
+    ),
     state.error && notice(state.error, "warn"),
-    h("p", {}, "ID: ", h("code", {}, identity)),
     h(
       "p",
-      {},
-      "Nie logowaliśmy do serwera. Klucze pozostają odblokowane lokalnie.",
+      { class: "identity-receipt" },
+      "Identyfikator ",
+      h("code", {}, identity),
     ),
     needsName &&
       h(

@@ -44,9 +44,8 @@ export function createKeySections({
           label.value.trim() || "urządzenie",
         );
         id = created.id;
+        await vault.addAndSave(created);
         pasted.value = id;
-        vault.add(created);
-        await vault.save();
       }
       const body: { key: string; label?: string } = { key: id };
       if (label.value.trim()) body.label = label.value.trim();
@@ -62,8 +61,7 @@ export function createKeySections({
         stagedAuth ||
         (await generateKey("auth", authLabel.value.trim() || "upload"));
       stagedAuth = created;
-      vault.add(created);
-      await vault.save();
+      await vault.addAndSave(created);
       if (await act("auth_key.add", { key: created.id })) stagedAuth = null;
     };
 

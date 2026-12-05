@@ -142,6 +142,9 @@ export function createReadSections({
     );
   }
   function localKeys() {
+    const ref = state.current
+      ? "&ref=" + encodeURIComponent(state.current)
+      : "";
     return h(
       "section",
       { class: "panel local-vault", "data-local-only": "true" },
@@ -178,14 +181,23 @@ export function createReadSections({
         "p",
         { class: "hint" },
         state.me
-          ? "Sesja przesyłania aktywna w tej karcie."
-          : "Nie sprawdzamy sesji przy odczycie. Zostanie sprawdzona dopiero przed uploadem.",
+          ? "Sesja serwerowa aktywna."
+          : "Sesja serwerowa jest sprawdzana przed wysłaniem pliku.",
       ),
-      button("Zakończ sesję przesyłania", endSession),
       h(
-        "a",
-        { class: "btn", href: "/login?restore=1" },
-        "Przywróć kopię skarbca",
+        "div",
+        { class: "actions" },
+        button("Zakończ sesję serwerową", endSession),
+        h(
+          "a",
+          { class: "btn", href: "/login?manage=1" + ref },
+          "Zarządzaj skarbcem",
+        ),
+        h(
+          "a",
+          { class: "text-link", href: "/login?import=1" + ref },
+          "Importuj klucze z CLI",
+        ),
       ),
     );
   }

@@ -1,7 +1,12 @@
 import { failure } from "../lib/failure.js";
-import { sign, sha256 } from "../lib/crypto.js";
-import { short, enc } from "../lib/bytes.js";
-import { localVault, rememberVault, lockVault } from "../lib/local-state.js";
+import { sha256 } from "../lib/crypto.js";
+import { short, hex } from "../lib/bytes.js";
+import {
+  localVault,
+  rememberVault,
+  lockVault,
+  watchVaultReplacement,
+} from "../lib/local-state.js";
 import { unlockDialog } from "../lib/vault-ui.js";
 import { Drafts } from "../lib/drafts.js";
 import * as api from "../lib/api.js";
@@ -41,9 +46,9 @@ const state = {
   loading: false,
   directoryError: null,
 };
-const drafts = new Drafts(),
-  dirty = /* @__PURE__ */ new Set(),
-  bases = /* @__PURE__ */ new Map();
+const drafts = new Drafts();
+const dirty = /* @__PURE__ */ new Set();
+const bases = /* @__PURE__ */ new Map();
 const uploaded = /* @__PURE__ */ new Set();
 let startPromise = null,
   ticket = 0;
@@ -105,12 +110,21 @@ function start() {
   document.title = "Pracownia | Oktavarium";
   document.body.dataset.workspace = "true";
   root.classList.add("studio-app");
+  for (const link of document.querySelectorAll("#top [aria-current]")) {
+    link.removeAttribute("aria-current");
+  }
+  document
+    .querySelector('#top a[href="/studio"]')
+    ?.setAttribute("aria-current", "page");
   state.vault = localVault();
   state.signerId = state.vault?.ofKind("signing")[0]?.id || null;
   state.authId = state.vault?.ofKind("auth")[0]?.id || null;
   const requestedRef = parseUrl();
   render();
   window.addEventListener("popstate", onPop);
+  watchVaultReplacement(() => {
+    if (state.vault) lock(true);
+  });
   window.addEventListener("beforeunload", (e) => {
     if (dirty.size || api.hasPending()) {
       e.preventDefault();
@@ -134,8 +148,6 @@ function start() {
     const catalogue = (async () => {
       try {
         const entries = await api.identities();
-        if (!Array.isArray(entries))
-          throw new Error("Nieprawid\u0142owa odpowied\u017A katalogu.");
         state.directory = entries;
         state.directoryError = null;
         if (!requestedRef && ticket === 0 && !state.current && entries.length)
@@ -289,33 +301,34 @@ async function unlock() {
     say(failure(e).message, "bad");
   }
 }
-function lock() {
-  if (state.busy) return;
+function lock(replaced = false) {
+  if (state.busy && !replaced) return;
   capture();
   lockVault();
   state.vault = null;
   state.signerId = null;
+  state.authId = null;
   state.access = null;
+  if (replaced) {
+    state.message = {
+      text: "Skarbiec zmieniono w innej karcie. Odblokuj klucze ponownie.",
+      kind: "warn",
+    };
+  }
   render();
 }
 async function endSession() {
   if (state.busy) return;
   try {
-    if (!state.me) {
-      const session = await api.me();
-      api.setCsrf(session.csrf);
-    }
-    await api.logout();
+    const ended = await api.endCurrentSession();
     state.me = null;
     say(
-      "Sesja przesy\u0142ania zako\u0144czona. Klucze pozostaj\u0105 niezale\u017Cne.",
+      ended
+        ? "Sesja serwerowa zako\u0144czona."
+        : "Nie ma aktywnej sesji serwerowej.",
     );
-  } catch (e) {
-    if (failure(e).status === 401) {
-      state.me = null;
-      api.setCsrf(null);
-      say("Nie ma aktywnej sesji przesy\u0142ania.");
-    } else say(failure(e).message, "bad");
+  } catch (error) {
+    say(failure(error).message, "bad");
   }
 }
 function button(text, fn, cls = "") {
@@ -342,6 +355,7 @@ function nav() {
           href: url(v),
           "aria-current": state.view === v ? "page" : null,
           onclick: (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
             go(v);
           },
@@ -413,13 +427,8 @@ function render() {
     h(
       "details",
       { class: "mobile-studio-nav" },
-      h("summary", {}, "Sekcje: " + views[state.view]),
+      h("summary", {}, "Sekcje Pracowni \xB7 " + views[state.view]),
       nav(),
-    ),
-    h(
-      "p",
-      { class: "hint" },
-      "Wyb\xF3r to\u017Csamo\u015Bci nie zmienia klucza. Odczyt jest otwarty.",
     ),
   );
   const scope = h(
@@ -486,10 +495,16 @@ function render() {
       (state.access?.signing_key &&
         (state.access.founder || state.access.grants.length > 0)));
   const accessText = !state.vault
-    ? "Tryb odczytu. Do przegl\u0105dania nie potrzebujesz kluczy ani sesji."
+    ? "Tryb odczytu. Odblokuj klucze, aby podpisywa\u0107 zmiany."
     : active
-      ? "Klucz odblokowany. Dost\u0119pne dzia\u0142ania zale\u017C\u0105 od jego uprawnie\u0144."
-      : "Klucz odblokowany, brak uprawnie\u0144 w tej to\u017Csamo\u015Bci. Odczyt pozostaje dost\u0119pny.";
+      ? "Mo\u017Cesz podpisywa\u0107 zmiany w zakresie uprawnie\u0144 aktywnego klucza."
+      : "Aktywny klucz nie ma uprawnie\u0144 do edycji tej to\u017Csamo\u015Bci.";
+  const hasProjectScope = [
+    "overview",
+    "projects",
+    "resources",
+    "collaboration",
+  ].includes(state.view);
   mount(
     root,
     h(
@@ -542,17 +557,10 @@ function render() {
         h(
           "div",
           { class: "studio-controls" },
-          d && field("Zakres zasob\xF3w", scope),
+          d && hasProjectScope && field("Zakres zasob\xF3w", scope),
           signer && field("Aktywny klucz", signer),
         ),
-        ["profile", "keys"].includes(state.view) &&
-          state.projectId !== "all" &&
-          h(
-            "p",
-            { class: "hint" },
-            "Ta sekcja dotyczy to\u017Csamo\u015Bci, nie projektu. Zakres zasob\xF3w zostaje zapami\u0119tany.",
-          ),
-        notice(accessText),
+        d && h("p", { class: "studio-access" }, accessText),
         state.directoryError &&
           notice(
             "Katalog jest chwilowo niedost\u0119pny: " +
@@ -595,18 +603,23 @@ function render() {
                   "p",
                   { role: "status" },
                   state.loading
-                    ? "Pobieramy dane publiczne. Je\u015Bli serwer nie odpowie, zobaczysz b\u0142\u0105d i mo\u017Cesz spr\xF3bowa\u0107 ponownie."
-                    : "Otw\xF3rz to\u017Csamo\u015B\u0107 przez adres albo utw\xF3rz pierwsz\u0105.",
+                    ? "Pobieramy profil i jego publikacje."
+                    : "Wybierz profil z katalogu, wpisz jego adres lub utw\xF3rz w\u0142asny.",
                 ),
-                state.message?.kind === "bad" &&
-                  button("Spr\xF3buj ponownie", () =>
-                    select(parseUrl(), false),
+                !state.loading &&
+                  h(
+                    "div",
+                    { class: "actions" },
+                    state.message?.kind === "bad" &&
+                      button("Spr\xF3buj ponownie", () =>
+                        select(parseUrl(), false),
+                      ),
+                    h(
+                      "a",
+                      { class: "btn", href: "/join" },
+                      "Nowa to\u017Csamo\u015B\u0107",
+                    ),
                   ),
-                h(
-                  "a",
-                  { class: "btn", href: "/join" },
-                  "Nowa to\u017Csamo\u015B\u0107",
-                ),
               ),
         ),
       ),
@@ -757,7 +770,8 @@ async function act(type, body, { after, prepare } = {}) {
     say("Najpierw sprawd\u017A wynik poprzedniej pr\xF3by.", "warn");
     return false;
   }
-  const signer = state.vault?.get(state.signerId);
+  const vault = state.vault;
+  const signer = vault?.get(state.signerId);
   if (!signer) {
     say(
       "Odblokuj i wybierz klucz. Ta zmiana nie zosta\u0142a podpisana.",
@@ -787,12 +801,14 @@ async function act(type, body, { after, prepare } = {}) {
       }))
     )
       return false;
+    if (state.vault !== vault) return false;
     say(
       prepare
         ? "Przesy\u0142anie bajt\xF3w po potwierdzeniu\u2026"
         : "Podpisywanie zmiany lokalnie\u2026",
     );
     if (prepare) await prepare();
+    if (state.vault !== vault) return false;
     say("Wysy\u0142anie podpisanej operacji\u2026");
     const result = await api.publish({
       signer,
@@ -815,15 +831,16 @@ async function act(type, body, { after, prepare } = {}) {
     history.replaceState(null, "", url());
     return true;
   } catch (e) {
-    if (failure(e).code === "unknown_outcome") {
+    const { code, message } = failure(e);
+    if (code === "unknown_outcome") {
       capture();
       state.busy = false;
       render();
     } else {
-      if (failure(e).code === "blob_not_found")
+      if (code === "blob_not_found" && typeof confirmedBody.hash === "string")
         uploaded.delete(confirmedBody.hash);
-      say(failure(e).message, "bad");
-      if (["bad_seq", "bad_prev"].includes(failure(e).code)) {
+      say(message, "bad");
+      if (["bad_seq", "bad_prev"].includes(code)) {
         const box = document.getElementById("msg");
         box?.append(
           h(
@@ -877,9 +894,7 @@ async function uploadSession() {
     const auth = state.vault?.get(state.authId);
     if (!auth)
       throw new Error("Wybierz klucz autoryzacji uploadu w sekcji Klucze.");
-    session = await api.login(auth, (message, priv) =>
-      sign("login", enc.encode(message), priv),
-    );
+    session = await api.login(auth);
   }
   state.me = session;
   api.setCsrf(session.csrf);
@@ -915,9 +930,7 @@ async function publishFile(file, fields) {
       fields = { ...fields, id: exists.id };
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const hash = Array.from(await sha256(bytes), (n) =>
-      n.toString(16).padStart(2, "0"),
-    ).join("");
+    const hash = hex(await sha256(bytes));
     return await act(
       "resource.put",
       { ...fields, hash, size: bytes.length },

@@ -50,7 +50,9 @@ function projectsSection(d, { editable, selected, onSelect, act, can }) {
           class: "stack",
           onsubmit: async (e) => {
             e.preventDefault();
-            const meta = { title: title.value.trim() };
+            const meta = {
+              title: title.value.trim(),
+            };
             if (description.value.trim())
               meta.description = description.value.trim();
             await act("project.create", { slug: slug.value, meta });

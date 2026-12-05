@@ -1,6 +1,8 @@
 // Klient API serwera. Sesja to ciasteczko HttpOnly; token CSRF dostajemy przy
 // logowaniu i odsyłamy nagłówkiem przy żądaniach zmieniających stan.
 import { buildEnvelope } from "./envelope.js";
+import { enc } from "./bytes.js";
+import { sign } from "./crypto.js";
 import {
   directoryResponse,
   identityResponse,
@@ -13,7 +15,7 @@ import type {
   Project,
   Receipt,
   SignedEnvelope,
-  UploadSession,
+  Session,
 } from "./models.js";
 import type { VaultKey } from "./keystore.js";
 
@@ -66,6 +68,7 @@ const MESSAGES = {
     "Do wysłania pliku potrzebna jest sesja autoryzacji. Odczyt pozostaje otwarty.",
   invalid_csrf:
     "Sesja przesyłania wygasła. Potwierdź ponowne uwierzytelnienie uploadu.",
+  unknown_key: "Wybrany klucz autoryzacji nie jest aktywny.",
   registration_closed: "Rejestracja jest zamknięta. Potrzebujesz zaproszenia.",
   invalid_invite: "Zaproszenie jest nieważne albo zostało już wykorzystane.",
   handle_taken: "Ten uchwyt jest już zajęty.",
@@ -136,7 +139,7 @@ export async function api<T = unknown>(
   return data as T;
 }
 
-export const me = () => api<UploadSession>("GET", "/api/me");
+export const me = () => api<Session>("GET", "/api/me");
 export const identities = async () =>
   directoryResponse(await api("GET", "/api/identities", { timeout: 10_000 }));
 export const identity = async (ref: string): Promise<IdentityDetails> =>
@@ -173,16 +176,13 @@ export const history = async (id: string): Promise<SignedEnvelope[]> =>
   );
 
 /** Logowanie podpisem klucza autoryzacji (`key` ze skarbca). */
-export async function login(
-  key: VaultKey,
-  signLogin: (message: string, privateKey: string) => Promise<string>,
-): Promise<UploadSession> {
+export async function login(key: VaultKey): Promise<Session> {
   const c = await api<{ nonce: string; message: string }>(
     "POST",
     "/api/session/challenge",
   );
-  const signature = await signLogin(c.message, key.private);
-  const out = await api<UploadSession>("POST", "/api/session", {
+  const signature = await sign("login", enc.encode(c.message), key.private);
+  const out = await api<Session>("POST", "/api/session", {
     json: { nonce: c.nonce, key: key.id, signature },
   });
   setCsrf(out.csrf);
@@ -192,6 +192,21 @@ export async function login(
 export async function logout() {
   await api("DELETE", "/api/session");
   setCsrf(null);
+}
+
+export async function endCurrentSession() {
+  try {
+    const session = await me();
+    setCsrf(session.csrf);
+    await logout();
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      setCsrf(null);
+      return false;
+    }
+    throw error;
+  }
 }
 
 /** Wysyła blob (surowe bajty) i zwraca `{hash, size, media_type}`. */

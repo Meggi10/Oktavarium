@@ -10,6 +10,20 @@ function lockVault() {
   }
   unlocked = null;
 }
+const vaultChannel = "oktavarium-vault";
+function announceVaultReplacement() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(vaultChannel);
+  channel.postMessage("replaced");
+  channel.close();
+}
+function watchVaultReplacement(lock) {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(vaultChannel);
+  channel.addEventListener("message", (event) => {
+    if (event.data === "replaced") lock();
+  });
+}
 async function enterStudio(vault, ref = null) {
   rememberVault(vault);
   const root = document.getElementById("app");
@@ -22,4 +36,11 @@ async function enterStudio(vault, ref = null) {
   const studio = await import("../pages/studio.js");
   await studio.start();
 }
-export { enterStudio, localVault, lockVault, rememberVault };
+export {
+  announceVaultReplacement,
+  enterStudio,
+  localVault,
+  lockVault,
+  rememberVault,
+  watchVaultReplacement,
+};

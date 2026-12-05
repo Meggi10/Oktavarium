@@ -135,6 +135,9 @@ function createReadSections({
     );
   }
   function localKeys() {
+    const ref = state.current
+      ? "&ref=" + encodeURIComponent(state.current)
+      : "";
     return h(
       "section",
       { class: "panel local-vault", "data-local-only": "true" },
@@ -171,14 +174,23 @@ function createReadSections({
         "p",
         { class: "hint" },
         state.me
-          ? "Sesja przesy\u0142ania aktywna w tej karcie."
-          : "Nie sprawdzamy sesji przy odczycie. Zostanie sprawdzona dopiero przed uploadem.",
+          ? "Sesja serwerowa aktywna."
+          : "Sesja serwerowa jest sprawdzana przed wys\u0142aniem pliku.",
       ),
-      button("Zako\u0144cz sesj\u0119 przesy\u0142ania", endSession),
       h(
-        "a",
-        { class: "btn", href: "/login?restore=1" },
-        "Przywr\xF3\u0107 kopi\u0119 skarbca",
+        "div",
+        { class: "actions" },
+        button("Zako\u0144cz sesj\u0119 serwerow\u0105", endSession),
+        h(
+          "a",
+          { class: "btn", href: "/login?manage=1" + ref },
+          "Zarz\u0105dzaj skarbcem",
+        ),
+        h(
+          "a",
+          { class: "text-link", href: "/login?import=1" + ref },
+          "Importuj klucze z CLI",
+        ),
       ),
     );
   }

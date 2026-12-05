@@ -8,7 +8,6 @@ const root = document.getElementById("app");
 root.classList.add("auth-app");
 const closed = root.dataset.registration === "closed";
 const state = {
-  stage: "details",
   existing: false,
   vault: null,
   founder: null,
@@ -53,6 +52,8 @@ const button = (label, fn, id) =>
   );
 async function run(fn) {
   if (state.busy) return;
+  const wasPrepared = Boolean(state.founder);
+  const wasCreated = Boolean(state.created);
   state.busy = true;
   state.error = null;
   try {
@@ -64,6 +65,11 @@ async function run(fn) {
   } finally {
     state.busy = false;
     render();
+    if (!wasCreated && state.created) {
+      document.getElementById("join-ready")?.focus();
+    } else if (!wasPrepared && state.founder) {
+      document.getElementById("join-backup-heading")?.focus();
+    }
   }
 }
 function render() {
@@ -147,6 +153,32 @@ function render() {
     Boolean,
   ))
     input.addEventListener("input", snapshot);
+  const profileFields = h(
+    "div",
+    { class: "auth-basics" },
+    h(
+      "div",
+      { class: "grid2" },
+      field("Rodzaj to\u017Csamo\u015Bci", kind),
+      field(
+        "Obecno\u015B\u0107 w katalogu",
+        visibility,
+        "Profil nieindeksowany mo\u017Cna otworzy\u0107 przez jego adres.",
+      ),
+    ),
+    field(
+      "Uchwyt (opcjonalny)",
+      handle,
+      "2\u201332 znaki: ma\u0142e litery, cyfry, _ i -.",
+    ),
+    field(
+      "Nazwa wy\u015Bwietlana (opcjonalna)",
+      displayName,
+      "Nazw\u0119 wy\u015Bwietlan\u0105 mo\u017Cesz podpisa\u0107 po utworzeniu to\u017Csamo\u015Bci.",
+    ),
+    invite &&
+      field("Kod zaproszenia", invite, "Otrzymasz go od operatora instancji."),
+  );
   const form = h(
     "form",
     {
@@ -162,28 +194,25 @@ function render() {
         );
       },
     },
-    h(
-      "div",
-      { class: "grid2" },
-      field("Rodzaj to\u017Csamo\u015Bci", kind),
-      field(
-        "Obecno\u015B\u0107 w katalogu",
-        visibility,
-        "Nieindeksowana nie oznacza prywatnej.",
-      ),
-    ),
-    field(
-      "Uchwyt (opcjonalny)",
-      handle,
-      "2\u201332 znaki: ma\u0142e litery, cyfry, _ i -.",
-    ),
-    field(
-      "Nazwa wy\u015Bwietlana (opcjonalna)",
-      displayName,
-      "Np. Pracownia P\xF3\u0142noc. Nie zmienia @uchwytu ani adresu; po utworzeniu wymaga osobnego podpisu.",
-    ),
-    invite && field("Token od operatora instancji", invite),
+    state.founder
+      ? h(
+          "details",
+          { class: "auth-settings" },
+          h("summary", {}, "Ustawienia to\u017Csamo\u015Bci"),
+          profileFields,
+        )
+      : profileFields,
   );
+  if (state.founder) {
+    profileFields.addEventListener(
+      "invalid",
+      () => {
+        const settings = profileFields.closest("details");
+        if (settings) settings.open = true;
+      },
+      true,
+    );
+  }
   if (!state.founder) {
     if (!localVault())
       form.append(
@@ -193,6 +222,9 @@ function render() {
               ? "Has\u0142o obecnego skarbca"
               : "Has\u0142o nowego skarbca",
             secret,
+            state.existing
+              ? null
+              : "Co najmniej " + MIN_PASSPHRASE + " znak\xF3w.",
           ),
           repeat && field("Powt\xF3rz has\u0142o", repeat),
         ].filter(Boolean),
@@ -220,11 +252,25 @@ function render() {
       ),
     );
   } else {
+    const createButton = h(
+      "button",
+      {
+        id: "create",
+        type: "submit",
+        class: "btn primary",
+        disabled: state.busy || !state.backedUp || Boolean(state.pending),
+      },
+      "Sprawd\u017A i podpisz",
+    );
     form.append(
       h(
         "section",
-        { class: "panel" },
-        h("h2", {}, "Zabezpiecz klucze przed utworzeniem to\u017Csamo\u015Bci"),
+        { class: "panel stack" },
+        h(
+          "h2",
+          { id: "join-backup-heading", tabindex: "-1" },
+          "Zapisz kopi\u0119 kluczy",
+        ),
         h(
           "p",
           {},
@@ -234,7 +280,7 @@ function render() {
         h(
           "p",
           { class: "hint" },
-          "Zmiana uchwytu nie generuje nowych kluczy. Kopia zawiera ca\u0142y przygotowany skarbiec.",
+          "Zachowaj zaszyfrowan\u0105 kopi\u0119 i has\u0142o. Przydadz\u0105 si\u0119 przy przenoszeniu skarbca na inne urz\u0105dzenie.",
         ),
         button(
           "Pobierz zaszyfrowan\u0105 kopi\u0119",
@@ -259,46 +305,65 @@ function render() {
             disabled: !state.backupDownloaded || Boolean(state.pending),
             onchange: (e) => {
               state.backedUp = e.target.checked;
-              render();
+              createButton.disabled =
+                state.busy || !state.backedUp || Boolean(state.pending);
             },
           }),
           " Potwierdzam, \u017Ce kopia zosta\u0142a zapisana w bezpiecznym miejscu.",
         ),
       ),
-      h(
-        "button",
-        {
-          id: "create",
-          type: "submit",
-          class: "btn primary",
-          disabled: state.busy || !state.backedUp || Boolean(state.pending),
-        },
-        "Sprawd\u017A utworzenie to\u017Csamo\u015Bci",
-      ),
+      createButton,
     );
   }
   mount(
     root,
     h(
-      "p",
-      { class: "eyebrow" },
-      "To\u017Csamo\u015B\u0107 \u2192 klucze \u2192 kopia \u2192 podpis",
+      "header",
+      { class: "auth-heading" },
+      h("p", { class: "eyebrow" }, "Do\u0142\u0105cz"),
+      h("h1", {}, "Za\u0142\xF3\u017C to\u017Csamo\u015B\u0107"),
+      h(
+        "p",
+        { class: "lead" },
+        "Przygotuj profil osoby lub kolektywu oraz klucze do podpisywania zmian.",
+      ),
     ),
-    h("h1", {}, "Za\u0142\xF3\u017C to\u017Csamo\u015B\u0107"),
     h(
-      "p",
-      { class: "lead" },
-      "Osoba i kolektyw maj\u0105 ten sam model. Odczyt jest otwarty; klucze s\u0142u\u017C\u0105 do zatwierdzania zmian.",
+      "div",
+      { class: "auth-flow" },
+      h(
+        "ol",
+        { class: "auth-steps", "aria-label": "Etapy rejestracji" },
+        h(
+          "li",
+          { "aria-current": !state.founder ? "step" : null },
+          "Profil i skarbiec",
+        ),
+        h(
+          "li",
+          { "aria-current": state.founder ? "step" : null },
+          "Kopia kluczy i podpis",
+        ),
+      ),
+      h(
+        "div",
+        { class: "auth-content" },
+        state.error && notice(state.error, "bad"),
+        form,
+        pending(),
+        h(
+          "div",
+          { class: "auth-links" },
+          h("a", { class: "text-link", href: "/login" }, "Mam ju\u017C klucze"),
+          state.existing &&
+            h(
+              "a",
+              { class: "text-link", href: "/login?manage=1" },
+              "Zarz\u0105dzaj skarbcem",
+            ),
+        ),
+      ),
     ),
-    state.error && notice(state.error, "bad"),
-    form,
-    pending(),
-    h(
-      "p",
-      { class: "hint" },
-      "Nie ma resetu has\u0142a przez serwer. Zachowaj kopi\u0119 i has\u0142o. Nie udost\u0119pniaj prywatnego klucza wsp\xF3\u0142pracownikom \u2014 nadaj grant ich kluczowi.",
-    ),
-    h("a", { href: "/login" }, "Mam ju\u017C klucze"),
   );
 }
 async function prepare(pass, repeat, reuse) {
@@ -321,8 +386,7 @@ async function prepare(pass, repeat, reuse) {
         MIN_PASSPHRASE +
         " znak\xF3w.",
     );
-  const staged = Vault.empty(existing?.passphrase || pass);
-  if (existing) staged.data = structuredClone(existing.data);
+  const staged = existing ? existing.clone() : Vault.empty(pass);
   const founder = await generateKey(
     "signing",
     v.handle ? "@" + v.handle : "Za\u0142o\u017Cycielski",
@@ -456,14 +520,26 @@ function success() {
   const needsName = Boolean(state.values.displayName) && !state.namePublished;
   mount(
     root,
-    h("p", { class: "eyebrow" }, "Genesis przyj\u0119te"),
-    h("h1", {}, "To\u017Csamo\u015B\u0107 jest gotowa"),
+    h(
+      "header",
+      { class: "auth-heading" },
+      h(
+        "h1",
+        { id: "join-ready", tabindex: "-1" },
+        "To\u017Csamo\u015B\u0107 jest gotowa",
+      ),
+      h(
+        "p",
+        { class: "lead" },
+        "Klucze s\u0105 odblokowane lokalnie. Mo\u017Cesz przej\u015B\u0107 do Pracowni.",
+      ),
+    ),
     state.error && notice(state.error, "warn"),
-    h("p", {}, "ID: ", h("code", {}, identity)),
     h(
       "p",
-      {},
-      "Nie logowali\u015Bmy do serwera. Klucze pozostaj\u0105 odblokowane lokalnie.",
+      { class: "identity-receipt" },
+      "Identyfikator ",
+      h("code", {}, identity),
     ),
     needsName &&
       h(

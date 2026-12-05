@@ -79,7 +79,11 @@ export type Receipt = {
   type: string;
   envelope?: SignedEnvelope;
 };
-export type UploadSession = { key: string; csrf: string; identities: string[] };
+export type Session = {
+  key: string;
+  csrf: string;
+  identities: Pick<DirectoryEntry, "id" | "handle" | "kind" | "display_name">[];
+};
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

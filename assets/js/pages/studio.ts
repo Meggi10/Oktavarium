@@ -1,8 +1,13 @@
 import { failure } from "../lib/failure.js";
 // C2: public workspace, local keys and signed mutations are separate concerns.
-import { sign, sha256 } from "../lib/crypto.js";
-import { short, enc } from "../lib/bytes.js";
-import { localVault, rememberVault, lockVault } from "../lib/local-state.js";
+import { sha256 } from "../lib/crypto.js";
+import { short, hex } from "../lib/bytes.js";
+import {
+  localVault,
+  rememberVault,
+  lockVault,
+  watchVaultReplacement,
+} from "../lib/local-state.js";
 import { unlockDialog } from "../lib/vault-ui.js";
 import { Drafts } from "../lib/drafts.js";
 import * as api from "../lib/api.js";
@@ -15,8 +20,13 @@ import { grantsSection } from "./studio-grants.js";
 import { createProfileSections } from "./studio-profile.js";
 import { createKeySections } from "./studio-keys.js";
 import { createReadSections } from "./studio-read.js";
-import type { StudioState, StudioView, FileFields } from "./studio-state.js";
-import type { IdentityDetails } from "../lib/models.js";
+import type {
+  ActionOptions,
+  StudioState,
+  StudioView,
+  FileFields,
+} from "./studio-state.js";
+import type { Head, IdentityDetails } from "../lib/models.js";
 
 const root = document.getElementById("app")!;
 const views = {
@@ -45,10 +55,10 @@ const state: StudioState = {
   loading: false,
   directoryError: null,
 };
-const drafts = new Drafts(),
-  dirty = new Set(),
-  bases = new Map();
-const uploaded = new Set(); // Hashes acknowledged by this server in this tab.
+const drafts = new Drafts();
+const dirty = new Set<string>();
+const bases = new Map<string, Head>();
+const uploaded = new Set<string>(); // Hashes acknowledged by this server in this tab.
 let startPromise: Promise<void> | null = null,
   ticket = 0;
 const draftKey = () => [state.current, state.view, state.projectId].join(":");
@@ -116,6 +126,12 @@ export function start() {
   document.title = "Pracownia | Oktavarium";
   document.body.dataset.workspace = "true";
   root.classList.add("studio-app");
+  for (const link of document.querySelectorAll("#top [aria-current]")) {
+    link.removeAttribute("aria-current");
+  }
+  document
+    .querySelector('#top a[href="/studio"]')
+    ?.setAttribute("aria-current", "page");
   state.vault = localVault();
   state.signerId = state.vault?.ofKind("signing")[0]?.id || null;
   state.authId = state.vault?.ofKind("auth")[0]?.id || null;
@@ -124,6 +140,9 @@ export function start() {
   // Render immediately: the directory and IndexedDB must never gate the UI.
   render();
   window.addEventListener("popstate", onPop);
+  watchVaultReplacement(() => {
+    if (state.vault) lock(true);
+  });
   window.addEventListener("beforeunload", (e) => {
     if (dirty.size || api.hasPending()) {
       e.preventDefault();
@@ -150,8 +169,6 @@ export function start() {
     const catalogue = (async () => {
       try {
         const entries = await api.identities();
-        if (!Array.isArray(entries))
-          throw new Error("Nieprawidłowa odpowiedź katalogu.");
         state.directory = entries;
         state.directoryError = null;
         // Do not override a manually opened identity while the catalogue was pending.
@@ -302,32 +319,34 @@ async function unlock() {
     say(failure(e).message, "bad");
   }
 }
-function lock() {
-  if (state.busy) return;
+function lock(replaced = false) {
+  if (state.busy && !replaced) return;
   capture();
   lockVault();
   state.vault = null;
   state.signerId = null;
+  state.authId = null;
   state.access = null;
+  if (replaced) {
+    state.message = {
+      text: "Skarbiec zmieniono w innej karcie. Odblokuj klucze ponownie.",
+      kind: "warn",
+    };
+  }
   render();
 }
 async function endSession() {
   if (state.busy) return;
   try {
-    // Explicit session management, never part of ordinary reading.
-    if (!state.me) {
-      const session = await api.me();
-      api.setCsrf(session.csrf);
-    }
-    await api.logout();
+    const ended = await api.endCurrentSession();
     state.me = null;
-    say("Sesja przesyłania zakończona. Klucze pozostają niezależne.");
-  } catch (e) {
-    if (failure(e).status === 401) {
-      state.me = null;
-      api.setCsrf(null);
-      say("Nie ma aktywnej sesji przesyłania.");
-    } else say(failure(e).message, "bad");
+    say(
+      ended
+        ? "Sesja serwerowa zakończona."
+        : "Nie ma aktywnej sesji serwerowej.",
+    );
+  } catch (error) {
+    say(failure(error).message, "bad");
   }
 }
 function button(text: string, fn: () => unknown, cls = "") {
@@ -354,6 +373,7 @@ function nav() {
           href: url(v as StudioView),
           "aria-current": state.view === v ? "page" : null,
           onclick: (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
             go(v as StudioView);
           },
@@ -428,13 +448,8 @@ function render() {
     h(
       "details",
       { class: "mobile-studio-nav" },
-      h("summary", {}, "Sekcje: " + views[state.view]),
+      h("summary", {}, "Sekcje Pracowni · " + views[state.view]),
       nav(),
-    ),
-    h(
-      "p",
-      { class: "hint" },
-      "Wybór tożsamości nie zmienia klucza. Odczyt jest otwarty.",
     ),
   );
   const scope = h(
@@ -501,10 +516,16 @@ function render() {
       (state.access?.signing_key &&
         (state.access.founder || state.access.grants.length > 0)));
   const accessText = !state.vault
-    ? "Tryb odczytu. Do przeglądania nie potrzebujesz kluczy ani sesji."
+    ? "Tryb odczytu. Odblokuj klucze, aby podpisywać zmiany."
     : active
-      ? "Klucz odblokowany. Dostępne działania zależą od jego uprawnień."
-      : "Klucz odblokowany, brak uprawnień w tej tożsamości. Odczyt pozostaje dostępny.";
+      ? "Możesz podpisywać zmiany w zakresie uprawnień aktywnego klucza."
+      : "Aktywny klucz nie ma uprawnień do edycji tej tożsamości.";
+  const hasProjectScope = [
+    "overview",
+    "projects",
+    "resources",
+    "collaboration",
+  ].includes(state.view);
   mount(
     root,
     h(
@@ -555,17 +576,10 @@ function render() {
         h(
           "div",
           { class: "studio-controls" },
-          d && field("Zakres zasobów", scope),
+          d && hasProjectScope && field("Zakres zasobów", scope),
           signer && field("Aktywny klucz", signer),
         ),
-        ["profile", "keys"].includes(state.view) &&
-          state.projectId !== "all" &&
-          h(
-            "p",
-            { class: "hint" },
-            "Ta sekcja dotyczy tożsamości, nie projektu. Zakres zasobów zostaje zapamiętany.",
-          ),
-        notice(accessText),
+        d && h("p", { class: "studio-access" }, accessText),
         state.directoryError &&
           notice(
             "Katalog jest chwilowo niedostępny: " +
@@ -606,12 +620,19 @@ function render() {
                   "p",
                   { role: "status" },
                   state.loading
-                    ? "Pobieramy dane publiczne. Jeśli serwer nie odpowie, zobaczysz błąd i możesz spróbować ponownie."
-                    : "Otwórz tożsamość przez adres albo utwórz pierwszą.",
+                    ? "Pobieramy profil i jego publikacje."
+                    : "Wybierz profil z katalogu, wpisz jego adres lub utwórz własny.",
                 ),
-                state.message?.kind === "bad" &&
-                  button("Spróbuj ponownie", () => select(parseUrl(), false)),
-                h("a", { class: "btn", href: "/join" }, "Nowa tożsamość"),
+                !state.loading &&
+                  h(
+                    "div",
+                    { class: "actions" },
+                    state.message?.kind === "bad" &&
+                      button("Spróbuj ponownie", () =>
+                        select(parseUrl(), false),
+                      ),
+                    h("a", { class: "btn", href: "/join" }, "Nowa tożsamość"),
+                  ),
               ),
         ),
       ),
@@ -754,14 +775,8 @@ function pendingPanel() {
 }
 async function act(
   type: string,
-  body: Record<string, any>,
-  {
-    after,
-    prepare,
-  }: {
-    after?: () => void | Promise<void>;
-    prepare?: () => void | Promise<void>;
-  } = {},
+  body: Record<string, unknown>,
+  { after, prepare }: ActionOptions = {},
 ) {
   if (state.busy) return false;
   if (!state.current || !state.data) {
@@ -772,7 +787,8 @@ async function act(
     say("Najpierw sprawdź wynik poprzedniej próby.", "warn");
     return false;
   }
-  const signer = state.vault?.get(state.signerId);
+  const vault = state.vault;
+  const signer = vault?.get(state.signerId);
   if (!signer) {
     say("Odblokuj i wybierz klucz. Ta zmiana nie została podpisana.", "warn");
     return false;
@@ -799,12 +815,14 @@ async function act(
       }))
     )
       return false;
+    if (state.vault !== vault) return false;
     say(
       prepare
         ? "Przesyłanie bajtów po potwierdzeniu…"
         : "Podpisywanie zmiany lokalnie…",
     );
     if (prepare) await prepare();
+    if (state.vault !== vault) return false;
     say("Wysyłanie podpisanej operacji…");
     const result = await api.publish({
       signer,
@@ -827,15 +845,16 @@ async function act(
     history.replaceState(null, "", url());
     return true;
   } catch (e) {
-    if (failure(e).code === "unknown_outcome") {
+    const { code, message } = failure(e);
+    if (code === "unknown_outcome") {
       capture();
       state.busy = false;
       render();
     } else {
-      if (failure(e).code === "blob_not_found")
+      if (code === "blob_not_found" && typeof confirmedBody.hash === "string")
         uploaded.delete(confirmedBody.hash);
-      say(failure(e).message, "bad");
-      if (["bad_seq", "bad_prev"].includes(failure(e).code)) {
+      say(message, "bad");
+      if (["bad_seq", "bad_prev"].includes(code)) {
         const box = document.getElementById("msg");
         box?.append(
           h(
@@ -889,9 +908,7 @@ async function uploadSession() {
     const auth = state.vault?.get(state.authId);
     if (!auth)
       throw new Error("Wybierz klucz autoryzacji uploadu w sekcji Klucze.");
-    session = await api.login(auth, (message, priv) =>
-      sign("login", enc.encode(message), priv),
-    );
+    session = await api.login(auth);
   }
   state.me = session;
   api.setCsrf(session.csrf);
@@ -925,9 +942,7 @@ async function publishFile(file: File, fields: FileFields) {
       fields = { ...fields, id: exists.id };
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const hash = Array.from(await sha256(bytes), (n) =>
-      n.toString(16).padStart(2, "0"),
-    ).join("");
+    const hash = hex(await sha256(bytes));
     return await act(
       "resource.put",
       { ...fields, hash, size: bytes.length },

@@ -1,4 +1,6 @@
 import { buildEnvelope } from "./envelope.js";
+import { enc } from "./bytes.js";
+import { sign } from "./crypto.js";
 import {
   directoryResponse,
   identityResponse,
@@ -37,6 +39,7 @@ const MESSAGES = {
     "Do wys\u0142ania pliku potrzebna jest sesja autoryzacji. Odczyt pozostaje otwarty.",
   invalid_csrf:
     "Sesja przesy\u0142ania wygas\u0142a. Potwierd\u017A ponowne uwierzytelnienie uploadu.",
+  unknown_key: "Wybrany klucz autoryzacji nie jest aktywny.",
   registration_closed:
     "Rejestracja jest zamkni\u0119ta. Potrzebujesz zaproszenia.",
   invalid_invite:
@@ -130,9 +133,9 @@ const history = async (id) =>
   historyResponse(
     await api("GET", `/api/identities/${encodeURIComponent(id)}/events`),
   );
-async function login(key, signLogin) {
+async function login(key) {
   const c = await api("POST", "/api/session/challenge");
-  const signature = await signLogin(c.message, key.private);
+  const signature = await sign("login", enc.encode(c.message), key.private);
   const out = await api("POST", "/api/session", {
     json: { nonce: c.nonce, key: key.id, signature },
   });
@@ -142,6 +145,20 @@ async function login(key, signLogin) {
 async function logout() {
   await api("DELETE", "/api/session");
   setCsrf(null);
+}
+async function endCurrentSession() {
+  try {
+    const session = await me();
+    setCsrf(session.csrf);
+    await logout();
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      setCsrf(null);
+      return false;
+    }
+    throw error;
+  }
 }
 const uploadBlob = (bytes, type) =>
   api("POST", "/api/blobs", { raw: new Uint8Array(bytes), type });
@@ -298,6 +315,7 @@ export {
   access,
   api,
   checkPending,
+  endCurrentSession,
   genesis,
   hasPending,
   history,

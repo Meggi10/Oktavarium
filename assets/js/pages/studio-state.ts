@@ -4,7 +4,7 @@ import type {
   DirectoryEntry,
   IdentityDetails,
   SignedEnvelope,
-  UploadSession,
+  Session,
 } from "../lib/models.js";
 
 export type StudioView =
@@ -15,13 +15,14 @@ export type StudioView =
   | "collaboration"
   | "keys"
   | "history";
+export type ActionOptions = {
+  after?: () => void | Promise<void>;
+  prepare?: () => void | Promise<void>;
+};
 export type Act = (
   type: string,
-  body: Record<string, any>,
-  options?: {
-    after?: () => void | Promise<void>;
-    prepare?: () => void | Promise<void>;
-  },
+  body: Record<string, unknown>,
+  options?: ActionOptions,
 ) => Promise<boolean>;
 export type Can = (action: string, resource: string) => boolean;
 export type Say = (message: string, kind?: string) => void;
@@ -37,7 +38,7 @@ export type StudioState = {
   vault: Vault | null;
   signerId: string | null;
   authId: string | null;
-  me: UploadSession | null;
+  me: Session | null;
   current: string | null;
   data: IdentityDetails | null;
   directory: DirectoryEntry[];
